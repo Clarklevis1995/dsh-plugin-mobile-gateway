@@ -47,6 +47,16 @@ A third-party mobile gateway for DeepSeek Harness with device authentication. Su
 
 The plugin’s General → Interface language option follows DSH by default and updates immediately. You can select 简体中文, English or 日本語 for this browser. Other DSH languages use English, and existing manual preferences are retained.
 
+## GenUI interactive replies
+
+To use interactive `dsh-ui` replies, install GenUI separately in the DSH Web profile and restart DSH Web. If GenUI is already installed in that profile, keep the existing installation.
+
+```bash
+dsh plugin --profile web add @changfenhuang/dsh-genui
+```
+
+[GenUI setup and examples](https://github.com/omdsh-dev/dsh-genui)
+
 ## Protocol and DSH Compatibility Layer
 
 Mobile clients use this project's `dsh-mobile-v1`, not DSH's internal Remote protocol. A separate Host Adapter connects to the DSH 0.2.2-rc.5 Remote Gateway. Namespaces such as Session, Workspace, Settings, Commands, Goals, Schedule, Permission Presets, and Plugin Manager, together with their strict parameters, are confined to that adapter. See the [RC2 plugin management integration plan](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md) for request frames and mobile UI design.

@@ -87,6 +87,29 @@ test('私聊补齐已完成的协作动态和原生问答，保留顺序并过�
   assert.deepEqual(legacy.items.map(item => item.seq), [1, 14, 15])
 })
 
+test('只补充可见用户轮次的最终失败，保留错误详情与历史顺序', async () => {
+  const user = (seq, turn, source = { kind: 'user' }) =>
+    ({ ...event(seq, 'user/message', turn, []), data: { turn, source } })
+  const failed = (seq, turn, error) =>
+    ({ ...event(seq, 'turn/end', turn, []), data: { turn, reason: { kind: 'error', error } } })
+  const attempt = { ...event(2, 'assistant/attempt', 1, []), data: { turn: 1,
+    finish: { kind: 'error', failure: { message: '模型拒绝请求', code: 'INVALID_REQUEST', status: 400, metadata: 'private' } } } }
+  const rows = [start(0, 1), user(1, 1), attempt, failed(3, 1), start(4, 2), user(5, 2), failed(6, 2, 'Hidden'),
+    start(7, 3), user(8, 3, { kind: 'bot', role: 'request' }), failed(9, 3, 'Internal'),
+    start(10, 4), user(11, 4), { ...attempt, seq: 12, data: { ...attempt.data, turn: 4 } },
+    { seq: 13, type: 'turn/end', data: { turn: 4, reason: { kind: 'done' } } },
+    start(14, 5), user(15, 5), failed(16, 5, { message: '主机失败', code: 'FAILED' })]
+  const api = images({ readPage: async () => ({ events: rows, cursor: 16, hasMore: false }) })
+  const page = await api.enrich('chat', { botId: 'chief', historyDetails: true }, { items: [
+    { kind: 'user', seq: 1, turn: 1, text: '开始' }, { kind: 'user', seq: 11, turn: 4, text: '再试' },
+  ] }, state, signal())
+  assert.deepEqual(page.items.map(row => row.seq), [1, 3, 11, 16])
+  assert.deepEqual(page.items[1].failure, { message: '模型拒绝请求', code: 'INVALID_REQUEST', status: 400 })
+  assert.equal(page.items[1].kind, 'error')
+  assert.equal(page.items[1].sessionId, 'dm')
+  assert.equal(page.items[3].failure.code, 'FAILED')
+})
+
 test('交付文件作为独立会话行，保留路径、说明和归档来源，隐藏轮次及群成员内部文件不投影', async () => {
   const present = (seq, turn, path, description) => ({
     seq, time: 1000 + seq, type: 'deliverables/presented', data: { turn, files: [{ path, description }] },
@@ -165,7 +188,7 @@ test('工作区图片只走官方 stat/readBytes，版本变化和不合法路�
   await assert.rejects(changed.read('markdown-image', { sessionId: 'chief', path: './plot.png' }, state, signal()), /changed/)
 })
 
-test('官方会话图片、协作和问答只触发重读，切换与取消后旧 watcher 不再发消息', async () => {
+test('官方会话图片、协作、问答和生成失败只触发重读，切换与取消后旧 watcher 不再发消息', async () => {
   const watchers = [], received = []
   const api = images({ watch: (sessionId, signal, notify) => new Promise(resolve => {
     watchers.push({ sessionId, signal, notify }); signal.addEventListener('abort', resolve, { once: true })
@@ -178,11 +201,14 @@ test('官方会话图片、协作和问答只触发重读，切换与取消后�
   watchers[0].notify({ type: 'tool/call', data: { name: 'message_bot', callId: '1' } })
   watchers[0].notify({ type: 'tool/result', data: { message: { toolCallId: '1', isError: false } } })
   watchers[0].notify({ type: 'user/message', data: { source: { kind: 'user-question-reply' } } })
-  assert.deepEqual(received, [received[0], received[0], received[0]])
+  watchers[0].notify({ type: 'turn/end', data: { reason: { kind: 'aborted' } } })
+  assert.equal(received.length, 3)
+  watchers[0].notify({ type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'INVALID_REQUEST' } } } })
+  assert.deepEqual(received, [received[0], received[0], received[0], received[0]])
   await api.enrich('room-chat', { roomId: 'team' }, { items: [] }, state, signal())
   assert.equal(watchers[0].signal.aborted, true)
   watchers[0].notify(event(2, 'tool/result', 1))
-  assert.equal(received.length, 3)
+  assert.equal(received.length, 4)
   stop()
   assert.equal(watchers[1].signal.aborted, true)
 })

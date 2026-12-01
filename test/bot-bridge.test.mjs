@@ -137,6 +137,35 @@ test('subscribe 确认先于事件，EOF 发出 reset，断线释放订阅', asy
   await peer.dispose()
 })
 
+test('DS Bot 正常轮换通过游标续订，只有无法续订时才转发新基线', async () => {
+  const peer = createTestPeer()
+  const requested = []
+  const sent = []
+  const signal = new AbortController().signal
+  const feeds = [
+    'id: boot-1:0\nevent: hello\ndata: {"resumed":false}\n\nid: boot-1:4\nevent: revision\ndata: {"revision":4}\n\n: rotate\n\n',
+    'id: boot-1:4\nevent: hello\ndata: {"resumed":true}\n\nid: boot-1:5\nevent: notice\ndata: {"seq":5}\n\n: rotate\n\n',
+    'id: boot-2:0\nevent: hello\ndata: {"resumed":false,"boot":"boot-2"}\n\n',
+  ]
+  try {
+    const adapter = createBotAdapter({ async fetch(request) {
+      if (request.method === 'POST') return Response.json({ ok: true, value: hello })
+      requested.push(request.headers.get('last-event-id'))
+      return new Response(feeds[requested.length - 1], { headers: { 'content-type': 'text/event-stream' } })
+    } }, peer)
+    const channel = createBotChannel(adapter, { send: frame => sent.push(frame), signal })
+    await channel.handle({ type: 'bot-subscribe', requestId: 'sub-1' })
+    await tick()
+    assert.deepEqual(requested, [null, 'boot-1:4', 'boot-1:5'])
+    assert.deepEqual(sent.map(frame => frame.botEvent ?? frame.kind),
+      ['bot-subscribed', 'hello', 'revision', 'notice', 'hello', 'bot-stream-reset'])
+    assert.equal(sent[4].botData.boot, 'boot-2')
+    assert.equal(sent[5].code, 'bot-feed-ended')
+  } finally {
+    await peer.dispose()
+  }
+})
+
 test('建立中的旧订阅不能覆盖较新的订阅或取消请求', async () => {
   const pending = []
   const sent = []

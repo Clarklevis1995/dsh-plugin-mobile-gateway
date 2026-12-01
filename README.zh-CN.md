@@ -47,6 +47,16 @@ DeepSeek Harness 的第三方设备鉴权移动网关，支持会话与实时事
 
 插件面板的“通用设置 → 界面语言”支持跟随 DSH、简体中文、English 和日本語。默认跟随 DSH 的语言设置并即时更新，DSH 其他语言使用英文显示。手动选择保存在当前浏览器中，已有语言偏好会保留。
 
+## GenUI 交互回复
+
+需要交互式 `dsh-ui` 回复时，在 DSH 的 Web profile 中单独安装 GenUI，再重启 DSH Web。已经在该 profile 安装过的用户可继续使用现有安装。
+
+```bash
+dsh plugin --profile web add @changfenhuang/dsh-genui
+```
+
+[GenUI 安装说明与示例](https://github.com/omdsh-dev/dsh-genui)
+
 ## 协议与 DSH 兼容层
 
 移动端连接的是本项目维护的 `dsh-mobile-v1`，不是 DSH 的内部 Remote 协议。插件内部通过独立 Host Adapter 对接 DSH 0.2.2-rc.5 的 Remote Gateway；Session、Workspace、Settings、Commands、Goals、Schedule、Permission Presets、Plugin Manager 等 namespace 和严格参数只存在于该适配层。插件管理的请求帧及 DSH Mobile 页面方案见 [RC2 插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
