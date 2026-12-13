@@ -118,3 +118,47 @@ assert.equal((await timeout.handle({}, { type: 'speech-transcribe', requestId: '
 clearTimeout(keepAlive)
 timeout.dispose()
 console.log('SPEECH INPUT TESTS PASSED')
+
+// 朗读只走主机选定的官方服务。取消只影响本连接，不泄露云端诊断。
+{
+  const speech = {}
+  const output = createSpeechInputManager({ speech }, { maxPayloadBytes: 4100 })
+  const read = (text, requestId = 'tts', owner = client) =>
+    output.handle(owner, { type: 'speech-synthesize', requestId, text })
+  assert.equal((await read('你好')).code, 'speech/output-unavailable')
+  assert.equal((await read('x'.repeat(161))).code, 'bad-request')
+  const provider = { id: 'deepseek-tts', audio: { sampleRate: 24000, encoding: 'pcm-s16le' },
+    maxCharacters: 5000, availability: { phase: 'unavailable', reason: 'sign-in-required' } }
+  const service = {
+    snapshot: () => ({ providers: [provider], selected: provider.id }),
+    resolve: ({ text }) => ({ text }),
+    async *synthesize(spec) { assert.equal(spec.text, '你好'); yield Buffer.of(1); yield Buffer.of(2) },
+  }
+  speech.textToSpeech = () => service
+  assert.equal((await read('你好')).code, 'speech/sign-in-required')
+  provider.availability = { phase: 'ready' }
+  assert.deepEqual(await read('你好'), { kind: 'speech-audio', requestId: 'tts', pcmBase64: 'AQI=' })
+  service.synthesize = async function* () { yield Buffer.alloc(4) }
+  assert.equal((await read('你好')).code, 'speech/synthesis-failed')
+  service.synthesize = async function* () { throw Object.assign(new Error('private'), { code: 'rate-limited' }) }
+  const denied = await read('你好')
+  assert.equal(denied.code, 'speech/rate-limited')
+  assert.doesNotMatch(JSON.stringify(denied), /private/)
+  let controller
+  service.synthesize = async function* (_, signal) {
+    controller = signal
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+    yield Buffer.alloc(2)
+  }
+  const playing = read('你好')
+  assert.equal((await read('忙', 'other')).code, 'speech/busy')
+  const stop = { type: 'speech-stop', requestId: 'stop', targetRequestId: 'tts' }
+  await output.handle({}, stop)
+  assert.equal(controller.aborted, false)
+  assert.equal((await output.handle(client, stop)).kind, 'speech-stopped')
+  assert.equal((await playing).code, 'speech/cancelled')
+  const last = read('再见')
+  output.closeClient(client)
+  assert.equal((await last).code, 'speech/cancelled')
+  output.dispose()
+}

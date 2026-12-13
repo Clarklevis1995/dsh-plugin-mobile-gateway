@@ -5,11 +5,16 @@ import { handleQuery } from '../lib/index.mjs'
 
 const peer = createTestPeer()
 const calls = []
+let gatewayBundle
 const gateway = {
   async invoke(call) {
     calls.push(call)
     const key = `${call.namespace}/${call.method}`
     if (key === 'pluginInventory/list') return { managementAvailable: true, entries: [] }
+    if (key === 'pluginManager/listBundles' && call.args.options) {
+      assert.deepEqual(call.args.options, { names: ['dsh-plugin-mobile-gateway'] })
+      return gatewayBundle ? [gatewayBundle] : []
+    }
     if (key === 'pluginManager/listBundles') return [
       { name: '@deepseek-ai/dsh-experimental-agent-team', optional: true, installed: false, enabled: false, rows: [] },
       { name: 'third-party', optional: false, installed: true, enabled: true, rows: [] },
@@ -63,6 +68,24 @@ assert.deepEqual((await query({ type: 'plugin-bundle-set-enabled', requestId: 't
 assert.deepEqual(calls.at(-1).args, { name: 'official-team', enabled: true })
 await query({ type: 'plugin-entry-set-enabled', requestId: 'entry-1', entryId: 'entry-1', enabled: false })
 assert.deepEqual(calls.at(-1).args, { id: 'entry-1', enabled: false })
+// The catalog the phone saw may already be stale. Read again before each
+// write and never re-enable a bundle disabled by Host policy on our own.
+gatewayBundle = { name: 'dsh-plugin-mobile-gateway', installed: true, enabled: false }
+for (const toggle of [
+  { type: 'plugin-bundle-set-enabled', name: 'other', enabled: true },
+  { type: 'plugin-entry-set-enabled', entryId: 'other-entry', enabled: false },
+]) {
+  const before = calls.length
+  const refused = await query({ ...toggle, requestId: 'stale' })
+  assert.equal(refused.kind, 'error')
+  assert.equal(refused.code, 'plugin-management/gateway-disabled')
+  assert.equal(refused.requestId, 'stale')
+  assert.equal(refused.requestType, toggle.type)
+  assert.deepEqual(calls.slice(before).map(c => c.method), ['listBundles'])
+}
+gatewayBundle.enabled = true
+assert.equal((await query({ type: 'plugin-bundle-set-enabled', name: 'other', requestId: 'restored', enabled: true })).result.application, 'applied')
+assert.equal(calls.at(-1).method, 'setBundleEnabled')
 await query({ type: 'plugin-remove', requestId: 'remove-1', name: 'third-party' })
 assert.deepEqual(calls.at(-1).args, { name: 'third-party' })
 

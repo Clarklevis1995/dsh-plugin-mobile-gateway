@@ -19,7 +19,7 @@ DeepSeek Harness 的第三方设备鉴权移动网关，支持会话与实时事
 
 > RC.3 团队投影与子代理控制接口已补充兼容，升级风险及移动端后续工作见 [RC.3 兼容性评估](docs/dsh-0.2.2-rc.3-compatibility-audit.md)。
 
-> 当前源码以 **DSH 0.2.2-rc.5** 为适配基线，需要 Connection Peer 接口，使用 Session format 4；旧版历史游标需重新取得基线。
+> 当前源码以 **DSH 0.3.0-rc.1** 为适配基线，需要 Connection Peer 接口，使用 Session format 4；旧版历史游标需重新取得基线。
 >
 > v0.12.0 新增有序聊天引用、宿主级自动化任务、插件更新与详情、DSH 语言同步，适配批量投影与图片读取。需要 Node.js 24.9+。移动端按 [0.2.2-rc.1 详细接入说明](docs/dsh-0.2.2-rc.1-mobile-integration.md) 实施。
 >
@@ -59,7 +59,7 @@ dsh plugin --profile web add @changfenhuang/dsh-genui
 
 ## 协议与 DSH 兼容层
 
-移动端连接的是本项目维护的 `dsh-mobile-v1`，不是 DSH 的内部 Remote 协议。插件内部通过独立 Host Adapter 对接 DSH 0.2.2-rc.5 的 Remote Gateway；Session、Workspace、Settings、Commands、Goals、Schedule、Permission Presets、Plugin Manager 等 namespace 和严格参数只存在于该适配层。插件管理的请求帧及 DSH Mobile 页面方案见 [RC2 插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
+移动端连接的是本项目维护的 `dsh-mobile-v1`，不是 DSH 的内部 Remote 协议。插件内部通过独立 Host Adapter 对接 DSH 0.3.0-rc.1 的 Remote Gateway；Session、Workspace、Settings、Commands、Goals、Schedule、Permission Presets、Plugin Manager 等 namespace 和严格参数只存在于该适配层。插件管理的请求帧及 DSH Mobile 页面方案见 [RC2 插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
 
 DSH 0.2.1-rc.2 要求每次 Remote 调用携带 `peer`。网关通过 `ctx.connection.createPeer()` 创建一个随插件释放的本机用户 Peer，普通请求、首帧读取和实时订阅都由 Host Adapter 注入它；移动端不能设置调用方身份。问答与审批继续由网关的 Host 监听器处理。旧网关漏传此字段时会出现 `Cannot read properties of undefined (reading 'signal')`，升级 DSH 后需重新安装本源码版本并重启 `dsh web`，手机无需更改协议。
 
@@ -399,6 +399,7 @@ sudo env "PATH=$PATH" npx --yes dsh-plugin-mobile-gateway@latest remove-helper
 | 现象 | 处理方式 |
 |---|---|
 | WebUI 没有“移动设备” | 确认安装在 `web` profile，并完整重启 `dsh web` |
+| 更新网关后，切换其他插件时手机掉线 | 同时使用 DS Bot 时，检查其日志是否提示网关内容已变更。若已停用，请在电脑端 DS Bot 的「设置 → 插件」核对并重新批准可信版本的移动网关，确认 DSH Web 已启用它。重连后刷新插件目录，先确认原操作是否生效。 |
 | 移动端 收到 `503` | 回到 WebUI 开启“允许移动设备连接” |
 | 移动端 收到 `401` | 在 WebUI 重新生成二维码并配对 |
 | Linux 服务器公网连接超时 | 检查云安全组、服务器防火墙和 TCP `80/443` |
@@ -419,16 +420,14 @@ npm test
 面板右上角“工具”菜单提供“重启当前网关”和“停止 DSH Web”。重启只在通过 `dsh web` 启动时可用，会结束当前 Web 进程并沿用原启动参数重新运行；重启时自动加入 `--no-open`，不会再打开新的浏览器标签页，当前标签页会等待恢复并刷新。重启后的进程在后台运行，不再由原 Terminal 前台任务管理；需要关闭时可在同一菜单点击“停止 DSH Web”，或在 Terminal 找到监听 Web 端口的 DSH 进程并发送 `SIGTERM`。重启期间连接会短暂中断，Quick Tunnel 的外网地址可能随之改变。源码修改后需重新安装插件并重启 `dsh web`。
 
 
-## 官方语音输入
+## 官方语音输入与朗读
 
-网关已接入 DSH 0.2.0-rc.2 官方实验性语音输入插件。移动端可以查询识别器、订阅模型准备进度、准备模型、设置识别偏好，以及提交录音取得文字。取消和断线会中止转写，结果不会自动发送给 Agent。
+在运行 DSH 的主机上登录 DeepSeek 并启用官方插件。0.3.0-rc.1 要求 Node.js `^24.22.3 || >=26.13.1`。云服务按主机选定的账户或 API Key 计费，凭据保留在主机。
 
-1. 在 DSH 插件管理中启用“语音输入”（`@deepseek-ai/dsh-experimental-voice-input-bundle`），下载并准备模型。
-2. 客户端通过已配对的 control WebSocket 查询 `speech-catalog`，确认插件可用及模型 `ready`/`standby`。
-3. 长按录音、松手后，将完整音频转换为 16 kHz 单声道 PCM16 WAV，通过 `speech-transcribe` 上传 Base64。
-4. 收到 `speech-transcript` 后将文字填入输入框，用户确认后使用现有 `message` 发送。
+- 语音输入需要 `@deepseek-ai/dsh-experimental-voice-input-bundle`。自动模式优先使用可用的 `deepseek-asr`，继续尊重已指定的本地识别器。配对客户端先查 `speech-catalog`，将 16 kHz 单声道 PCM16 WAV 交给 `speech-transcribe`。转写结果只回填草稿。
+- 朗读需要 `@deepseek-ai/dsh-read-aloud-bundle`。客户端检查 `speech-output-v1`，仅在用户点击后将所选正文分段交给 `speech-synthesize`。主机通过 `deepseek-tts` 生成 24 kHz 音频，手机负责播放、暂停和继续。
 
-模型运行在 DSH 电脑上，手机无需携带识别权重。当前只提供完整录音转写；客户端的录音按钮、权限申请和音频转换仍须接入。接口、准备流程和错误处理见 [协议说明](PROTOCOL.md#官方语音输入speech-input-v1)。
+请求、限制和错误码见[语音协议](PROTOCOL.md#官方语音输入speech-input-v1)。
 
 可用已安装的官方插件核对真实 WAV 校验（识别 Provider 使用测试替身，不下载模型）：
 

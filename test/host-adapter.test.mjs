@@ -283,3 +283,35 @@ await assert.rejects(() => badHost.sessions.history({ sessionId: 's1' }), { code
   assert.equal(returned, true)
   assert.equal(caller.signal.aborted, false)
 }
+
+// 0.2.3-alpha.4 拆分只读接口。嵌入版可能缺少版本信息，成功后缓存每个接口的选择。
+for (const [runtimeVersion, split] of [['0.2.2-rc.5', false], ['0.2.3-alpha.3', false],
+  ['0.2.3-alpha.4', true], ['0.3.0-rc.1', true], [undefined, true], ['0.3.0-rc.1', false]]) {
+  const calls = []
+  const adapter = createDshHostAdapter({
+    stream() {},
+    async invoke({ namespace, method }) {
+      const key = namespace + '/' + method
+      calls.push(key)
+      if (key === 'session/list') return { items: [] }
+      if (key === (split ? 'models/catalog' : 'session/modelCatalog')) return { default: { model: 'chat' } }
+      if (key === (split ? 'desktopFiles/canOpen' : 'session/canOpenWorkspacePath')) return true
+      throw Object.assign(new Error('missing'), { code: 'gateway/invocation-unavailable' })
+    },
+  }, peer, undefined, { runtimeVersion })
+  assert.equal((await adapter.describeHost()).defaultModel, 'chat')
+  calls.length = 0
+  assert.equal((await adapter.describeHost()).canOpenPath, true)
+  assert.equal(calls.length, 3)
+}
+{
+  const adapter = createDshHostAdapter({
+    stream() {},
+    async invoke({ namespace, method }) {
+      if (namespace === 'models') throw Object.assign(new Error('denied'), { code: 'gateway/forbidden' })
+      assert.notEqual(method, 'modelCatalog')
+      return {}
+    },
+  }, peer, undefined, { runtimeVersion: '0.3.0-rc.1' })
+  await assert.rejects(adapter.describeHost(), { code: 'gateway/forbidden' })
+}

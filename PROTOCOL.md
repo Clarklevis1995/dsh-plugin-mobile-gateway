@@ -1,6 +1,6 @@
 # dsh Mobile Gateway — 移动业务与传输协议参考
 
-移动端通过经过设备鉴权的 WebSocket 连接与 dsh 通信：订阅 agent 实时输出、发送文字和图片、处理 Human-in-the-loop 提问与操作审批、查询会话/工作区/历史、调整会话配置。本协议由持久化插件 `dsh-plugin-mobile-gateway` 实现。当前源码适配 DSH 0.2.2-rc.5 / Session format 4；移动端实时流接入见 [rc.2 接入说明](docs/dsh-rc2-mobile-integration.md)，插件管理见 [RC2 插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
+移动端通过经过设备鉴权的 WebSocket 连接与 dsh 通信：订阅 agent 实时输出、发送文字和图片、处理 Human-in-the-loop 提问与操作审批、查询会话/工作区/历史、调整会话配置。本协议由持久化插件 `dsh-plugin-mobile-gateway` 实现。当前源码适配 DSH 0.3.0-rc.1 / Session format 4；移动端实时流接入见 [rc.2 接入说明](docs/dsh-rc2-mobile-integration.md)，插件管理见 [RC2 插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
 
 DSH Remote 要求的 `peer` 由网关在 Host 内部创建并注入，身份沿用已配对设备的本机用户权限，生命周期随插件释放；移动端请求帧不增加 `peer` 字段，`dsh-mobile-v1` 协议不变。
 
@@ -1267,6 +1267,7 @@ DSH Web 的“深度求索中，用时 22 秒 ···”是客户端文案，不�
 
 | 版本 | 新增 |
 |---|---|
+| v0.13.0（本地开发） | 兼容 DSH 0.3.0-rc.1 的模型、桌面文件接口和云端语音，增加可选的 `speech-output-v1` |
 | v0.12.4（待发布） | 新增按网关持久保存的手机连接器模型上下文开关；关闭后不向后续模型请求提供连接器说明和 phone_* 工具，普通手机通信与设备授权保留 |
 | v0.12.3 | 适配 DSH 0.2.2-rc.5；保留 CONTENT_REFUSED 错误和原因，修复失败请求精简历史的累计用量丢失；协议 3、Session 格式 4 不变 |
 | v0.12.2 | 新增 Linux systemd 后台运行，修复空 Agent Preset 查询兼容性，扩展健康摘要 v2 |
@@ -1352,6 +1353,8 @@ Host `schedule/changed` 转为无载荷 `schedule-changed`。重连、通知或�
 
 Host 的 `plugin-manager/changed` 转为 `plugins-changed`（含 `reason`），`settings/document-updated` 转为 `plugin-settings-changed`（含 `ns`、`revision`）。`plugin-manager/install-state` 和 `plugin-manager/install-log` 只发给发起安装的连接，分别转为 `plugin-install-state` 和 `plugin-install-log`；它们的 `requestId` 就是原安装请求 ID。断线后用新的请求 ID 调 `plugin-install-status`，`installId` 填原安装 ID；切勿直接重复安装。关闭/卸载网关插件自身可能先断线，再由 DSH Web/CLI 恢复。
 
+若 Host 的配置已经停用网关，而旧连接暂时仍在，切换 Bundle 或插件条目会触发整个配置重载。网关会在写入前重新读取启用状态，返回 `plugin-management/gateway-disabled`，保留原 `requestId` 与 `requestType`，不提交本次开关。若 DS Bot 提示网关内容已变更，请先在电脑端「设置 → 插件」核对并重新批准可信版本，再确认移动网关已启用。重连后用新目录核对结果，不自动重放开关。
+
 新增 `plugin-updates-v1` 的更新进度、两层结果、恢复状态与断线核实，以及详情读取，见 [0.2.2-rc.1 移动端适配说明](docs/dsh-0.2.2-rc.1-mobile-integration.md)。
 
 详细字段、官方/第三方页面分组、安装进度、配置 schema、错误处理和 DSH Mobile 验收步骤见 [插件管理对接方案](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md)。
@@ -1401,7 +1404,7 @@ history. Older gateways without the capability continue using one connection.
 
 ## 官方语音输入（`speech-input-v1`）
 
-网关代理 DSH 0.2.0-rc.2 的官方实验性 `speech` Remote。先在 DSH 插件管理中启用 `@deepseek-ai/dsh-experimental-voice-input-bundle`（“语音输入”），并在详情中下载、准备模型；也可由客户端通过下面的准备接口操作。识别模型运行在 DSH 主机上，不进入移动安装包。
+网关代理官方 `speech` Remote。启用 `@deepseek-ai/dsh-experimental-voice-input-bundle` 后，0.3.0-rc.1 的自动模式优先使用可用的 `deepseek-asr`，沿用 DSH 主机的登录状态。保留用户指定的本地识别器，只有本地模型需要下载和准备。
 
 所有语音请求必须来自已配对设备，并使用 **control 连接**（兼容 legacy 单连接）。即使关闭本机调试鉴权，未配对连接也不能调用语音接口。配对连接的 `hello.capabilities` 包含 `speech-input-v1`，表示网关协议支持；**是否已启用官方插件、模型是否就绪，需要查询目录**。
 
@@ -1457,7 +1460,7 @@ history. Older gateways without the capability continue using one connection.
   "audioSeconds": 3.2, "inferenceSeconds": 0.4 }
 ```
 
-`text` 允许为空，表示未识别到讲话。录音开始时应从目录捕获识别器和语言并随请求发送，避免主机偏好在录音中改变。这里只支持官方插件的**完整录音转写**，没有实时增量文字、语音通话或 TTS。
+`text` 允许为空，表示未识别到讲话。录音开始时应从目录捕获识别器和语言并随请求发送，避免主机偏好在录音中改变。这里只支持官方插件的**完整录音转写**，没有实时增量文字或语音通话。朗读使用独立能力。
 
 每连接最多一个活动转写，网关总共最多四个，每连接最多八个待完成普通语音请求。转写包括目录查询在内有 180 秒超时；官方 Provider 还具有自己的准备/推理限制。
 
@@ -1471,7 +1474,7 @@ history. Older gateways without the capability continue using one connection.
 
 ## 智能体团队与子会话（agent-team-v1 / subagent-conversations-v1）
 
-当前源码提供两个协议 3 可选能力，Host 适配基线为 DSH 0.2.2-rc.5、Session format 4。完整 APP 实施规范见 [智能体团队 APP 详细接入指南](docs/agent-team-app-integration.md)，包含成员与任务完整字段、目录树、视图切换、消息和停止、投影缓存、恢复流程及验收清单。
+当前源码提供两个协议 3 可选能力，Host 适配基线为 DSH 0.3.0-rc.1、Session format 4。完整 APP 实施规范见 [智能体团队 APP 详细接入指南](docs/agent-team-app-integration.md)，包含成员与任务完整字段、目录树、视图切换、消息和停止、投影缓存、恢复流程及验收清单。
 
 | 连接 | 请求/推送 | 说明 |
 |---|---|---|
@@ -1688,3 +1691,14 @@ RC.2 及以后的 Host 额外声明 `agent-team-mode-v1`。仅根会话可使用
 失败的 `assistant/attempt` 实时事件与精简历史可携带顶层 `usage`，来自宿主最后一条累计 usage chunk；已有顶层 usage 优先。客户端按事件更新该请求用量，不能将多条累计快照相加，缺失不等于零。当前 App 共享轨迹投影支持 `event.usage` 与 `raw.usage` 回退。
 
 移动协议仍为 3，Session 格式仍为 4，既有团队、任务、插件、附件和语音 RPC 无需更改。DeepSeek 拒答可在 assistant finish.failure 或 turn/end 的 reasonDetails.error 中返回 `CONTENT_REFUSED`；保留宿主 message/code，不能改写为网络错误，也不能据此自动重连重发。搜索默认提供方按模型路由选择，非固定 Search API；详见 [RC.5 评估、搜索迁移与 App 验收](docs/dsh-0.2.2-rc.5-compatibility-audit.md)。
+
+## 官方语音朗读（`speech-output-v1`）
+
+仅限已配对的 control 或 legacy 连接。能力标志表示协议支持。主机须启用 `@deepseek-ai/dsh-read-aloud-bundle`，由官方 `textToSpeech` 选择 `deepseek-tts` 及凭证。手机只传正文，不接收主机登录信息。首次播放前应明确用户操作，仅发送所选气泡或回答正文。
+
+| 请求 | 必填字段 | 应答 |
+| --- | --- | --- |
+| `speech-synthesize` | `requestId`、`text`（非空，最多 160 个 UTF-16 码元） | `speech-audio` 带同一 `requestId` 和 `pcmBase64`，单声道 24 kHz PCM16 小端，无文件头 |
+| `speech-stop` | `requestId`、同连接的 `targetRequestId` | `speech-stopped`，原请求若仍活动会返回 `speech/cancelled` |
+
+每连接一个活动合成任务，网关最多四个，每段 60 秒超时，原始音频上限 4 MiB 并受帧大小限制。断开后中止合成。客户端立即停止本地播放并忽略旧请求。服务未启用返回 `speech/output-unavailable`，需要登录返回 `speech/sign-in-required`，限流或额度不足分别为 `speech/rate-limited` 与 `speech/quota-exceeded`。错误帧包含 `requestType` 和 `requestId`。

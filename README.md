@@ -19,7 +19,7 @@ A third-party mobile gateway for DeepSeek Harness with device authentication. Su
 
 > RC.3 team projections and subagent controls are now supported. See the [compatibility audit and mobile follow-up](docs/dsh-0.2.2-rc.3-compatibility-audit.md) (Chinese).
 
-> The current source targets **DSH 0.2.2-rc.5**, requires the Connection Peer interface, and uses Session format 4. Older history cursors require a fresh baseline.
+> The current source targets **DSH 0.3.0-rc.1**, requires the Connection Peer interface, and uses Session format 4. Older history cursors require a fresh baseline.
 >
 > v0.12.0 adds ordered chat quotes, Host-wide schedules, plugin updates and details, DSH language synchronization, and compatibility for batched projections and image reads. Requires Node.js 24.9+. See the [mobile integration guide](docs/dsh-0.2.2-rc.1-mobile-integration.md).
 >
@@ -59,7 +59,7 @@ dsh plugin --profile web add @changfenhuang/dsh-genui
 
 ## Protocol and DSH Compatibility Layer
 
-Mobile clients use this project's `dsh-mobile-v1`, not DSH's internal Remote protocol. A separate Host Adapter connects to the DSH 0.2.2-rc.5 Remote Gateway. Namespaces such as Session, Workspace, Settings, Commands, Goals, Schedule, Permission Presets, and Plugin Manager, together with their strict parameters, are confined to that adapter. See the [RC2 plugin management integration plan](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md) for request frames and mobile UI design.
+Mobile clients use this project's `dsh-mobile-v1`, not DSH's internal Remote protocol. A separate Host Adapter connects to the DSH 0.3.0-rc.1 Remote Gateway. Namespaces such as Session, Workspace, Settings, Commands, Goals, Schedule, Permission Presets, and Plugin Manager, together with their strict parameters, are confined to that adapter. See the [RC2 plugin management integration plan](docs/dsh-0.2.0-rc.2-plugin-management-mobile-integration.md) for request frames and mobile UI design.
 
 DSH 0.2.1-rc.2 requires `peer` on every Remote call. The gateway creates a local-user Peer with `ctx.connection.createPeer()` and disposes of it with the plugin. The Host Adapter injects it into regular requests, initial reads, and live subscriptions; mobile clients cannot choose the caller identity. Questions and approvals still use the gateway's Host listeners. Older gateways that omit it fail with `Cannot read properties of undefined (reading 'signal')`. After upgrading DSH, reinstall this source version and restart `dsh web`; the phone protocol needs no change.
 
@@ -399,6 +399,7 @@ sudo env "PATH=$PATH" npx --yes dsh-plugin-mobile-gateway@latest remove-helper
 | Symptom | Action |
 |---|---|
 | No Mobile Devices entry | Install in the `web` profile and fully restart `dsh web` |
+| Phone disconnects when toggling another plugin after a gateway update | If DS Bot is installed, check its log for a gateway content change. If disabled, review the new gateway in DS Bot Settings → Plugins on the computer. Approve only a trusted build and check that DSH Web has enabled it. After reconnecting, refresh the plugin catalog to check the original change before retrying. |
 | Mobile client receives `503` | Enable mobile connections in WebUI |
 | Mobile client receives `401` | Generate a new QR code and pair again |
 | Linux public connection times out | Check cloud security groups, firewall, and TCP `80/443` |
@@ -419,16 +420,14 @@ npm test
 The panel's Tools menu offers Restart Current Gateway and Stop DSH Web. Restart works only when launched through `dsh web`: it ends the current Web process and relaunches with the original arguments plus `--no-open`. The existing tab waits and refreshes; no new tab opens. The replacement process runs in the background, outside the original terminal's foreground job. Stop it through the same menu or send `SIGTERM` to the DSH process listening on the Web port. Connections briefly drop, and the Quick Tunnel URL may change. Reinstall the plugin and restart `dsh web` after source changes.
 
 
-## Official Voice Input Integration
+## Official voice input and read aloud
 
-The gateway integrates DSH 0.2.0-rc.2's official experimental voice-input plugin. Clients can list recognizers, subscribe to preparation progress, prepare models, set recognition preferences, and submit recordings for transcription. Cancellation/disconnect aborts transcription; results are not automatically sent to the Agent.
+Sign in to DeepSeek on the DSH host and enable the official bundles. DSH 0.3.0-rc.1 requires Node.js `^24.22.3 || >=26.13.1`. Cloud usage is billed to the account or API key chosen by DSH. Credentials remain on the host.
 
-1. Enable Voice Input (`@deepseek-ai/dsh-experimental-voice-input-bundle`) in DSH plugin management and download/prepare its model.
-2. Query `speech-catalog` through the paired control WebSocket; confirm plugin availability and model `ready`/`standby`.
-3. After a hold-to-talk recording, convert the complete audio to 16 kHz mono PCM16 WAV and upload Base64 via `speech-transcribe`.
-4. Put `speech-transcript` text in the composer, then send using the existing `message` after user confirmation.
+- Enable `@deepseek-ai/dsh-experimental-voice-input-bundle`. Auto mode prefers an available `deepseek-asr` provider. Explicit local selections are preserved. Paired clients check `speech-catalog`, send 16 kHz mono PCM16 WAV via `speech-transcribe`, and put the transcript into a draft for review.
+- Enable `@deepseek-ai/dsh-read-aloud-bundle`. Clients check `speech-output-v1` and send the selected text in segments via `speech-synthesize` when the user requests playback. The host generates 24 kHz audio through `deepseek-tts`. The client handles playback, pause and resume.
 
-Models run on the DSH computer; the phone needs no recognition weights. Only complete-recording transcription is currently provided; clients must implement recording controls, permissions, and conversion. See the [protocol reference](PROTOCOL.md#官方语音输入speech-input-v1) for interfaces, preparation, and errors.
+See the [speech protocol](PROTOCOL.md#官方语音输入speech-input-v1) for request formats, limits and errors.
 
 Verify real WAV validation against the installed official plugin (test recognition Provider, no model download):
 

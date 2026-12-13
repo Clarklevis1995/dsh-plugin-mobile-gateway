@@ -1,5 +1,10 @@
 # 版本记录
 
+## 0.13.0（本地开发）
+
+- 修复 [#50](https://github.com/Clarklevis1995/dsh-plugin-mobile-gateway/issues/50) 的模型目录调用和控制器启动顺序。新版使用 `models/catalog` 和 `desktopFiles/canOpen`，保留旧版只读接口兼容。
+- 沿用宿主的官方 ASR 设置与登录状态。已配对设备可通过 `speech-output-v1` 朗读用户指定的正文，关闭连接时取消合成。移动协议 3、Session 格式 4 保持不变。
+
 ## 0.12.4
 
 版本准备日期为 2026 年 11 月 23 日，当前状态为待发布。适配 DSH 0.2.2-rc.5，需要 Node.js 24.9+。
