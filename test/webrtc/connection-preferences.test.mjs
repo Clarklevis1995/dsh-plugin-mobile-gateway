@@ -141,3 +141,32 @@ test('Tailscale choice and address persist, and public pairing cannot be substit
     await fs.rm(temp, { recursive: true, force: true })
   }
 })
+
+test('custom address persists across restart, rejects invalid URLs and is validated when pairing', async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mgw-custom-preferences-'))
+  const stateFile = path.join(temp, 'gateway.json')
+  let gateway
+  try {
+    gateway = await startGateway({ enabled: false }, { gatewayStateFile: stateFile })
+    const endpoint = 'wss://gw.example/ws/mobile'
+    const saved = await gateway.request('connection', { route: 'custom', customUrl: endpoint })
+    assert.equal(saved.customUrl, endpoint)
+    assert.equal(saved.pairingRoute, 'custom')
+    for (const customUrl of [123, 'file:///tmp/a', 'ws://203.0.113.1/ws/mobile', 'wss://u:p@gw.example/ws/mobile']) {
+      await assert.rejects(gateway.request('connection', { route: 'custom', customUrl }))
+      assert.equal((await gateway.request('status')).customUrl, endpoint)
+    }
+    await assert.rejects(gateway.request('connection', { route: 'custom', unexpected: true }))
+    await gateway.close()
+    gateway = await startGateway({ enabled: false }, { gatewayStateFile: stateFile })
+    const restored = await gateway.request('status')
+    assert.equal(restored.pairingRoute, 'custom')
+    assert.equal(restored.customUrl, endpoint)
+    const cleared = await gateway.request('connection', { route: 'custom', customUrl: '' })
+    assert.equal(cleared.customUrl, '')
+    assert.equal((await gateway.request('status')).customUrl, '')
+  } finally {
+    await gateway?.close()
+    await fs.rm(temp, { recursive: true, force: true })
+  }
+})

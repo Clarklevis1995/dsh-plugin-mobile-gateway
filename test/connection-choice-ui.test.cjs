@@ -91,6 +91,7 @@ function loadPanel(locale = 'zh', statusOverrides = {}, languageSettings = {}) {
         status = { ...status, pairingRoute: body.route,
           p2pUrl: body.p2pUrl ?? status.p2pUrl ?? '',
           tailscaleUrl: body.tailscaleUrl ?? status.tailscaleUrl ?? '',
+          customUrl: body.customUrl ?? status.customUrl ?? '',
           webrtc: { enabled: body.route === 'p2p', mode: body.route === 'p2p' ? 'prefer-webrtc' : 'ws-only', runtime: body.route === 'p2p' ? 'available' : 'disabled', stunServers: [] } }
         data = status
       }
@@ -746,6 +747,72 @@ test('manual Tailscale edits are saved before pairing and a failed save prevents
   const requests = api.calls.filter(call => call.options.method === 'POST')
   assert.deepEqual(requests.map(call => call.url), ['/mgw/connection', '/mgw/connection', '/mgw/pair'])
   assert.equal(JSON.parse(requests[2].options.body).publicUrl, 'ws://100.64.0.12:3081/ws/mobile')
+  await act(async () => root.unmount())
+})
+
+test('a custom address is saved on blur, survives polls and reloads, and is not replaced by stale public entries', async () => {
+  const address = 'wss://my-gateway.example/ws/mobile'
+  const api = loadPanel('zh', { pairingRoute: 'custom', publicUrl: 'wss://stale.trycloudflare.com/ws/mobile' })
+  let root
+  await act(async () => { root = create(React.createElement(api.DevicePanel)) })
+  const input = () => root.root.findByProps({ id: 'mgw-pairing-url' })
+  assert.equal(input().props.value, '', 'custom 路由不能回填其他方案的公网地址')
+  await act(async () => input().props.onChange({ target: { value: address } }))
+  await act(async () => input().props.onBlur())
+  const saves = api.calls.filter(call => call.url === '/mgw/connection')
+  assert.deepEqual(saves.map(call => JSON.parse(call.options.body)), [{ route: 'custom', customUrl: address }])
+  for (let i = 0; i < 3; i++) await act(async () => [...api.timers.values()][0]())
+  assert.equal(input().props.value, address, '轮询不能覆盖手动填写的地址')
+  assert.equal(api.calls.filter(call => call.url === '/mgw/connection').length, 1, '未修改时不重复保存')
+  await act(async () => root.unmount())
+
+  const reloaded = loadPanel('zh', { pairingRoute: 'custom', customUrl: address, publicUrl: 'wss://stale.trycloudflare.com/ws/mobile' })
+  await act(async () => { root = create(React.createElement(reloaded.DevicePanel)) })
+  assert.equal(root.root.findByProps({ id: 'mgw-pairing-url' }).props.value, address)
+  await act(async () => actionButton(root, 'pair').props.onClick())
+  assert.equal(JSON.parse(reloaded.calls.find(call => call.url === '/mgw/pair').options.body).publicUrl, address)
+  assert.equal(reloaded.calls.filter(call => call.url === '/mgw/connection').length, 0, '已保存的地址在配对时不再重复保存')
+  await act(async () => root.unmount())
+})
+
+test('typing in the address box while another route is selected switches to custom and keeps the typed value', async () => {
+  const api = loadPanel('zh', { pairingRoute: 'lan' })
+  let root
+  await act(async () => { root = create(React.createElement(api.DevicePanel)) })
+  const input = () => root.root.findByProps({ id: 'mgw-pairing-url' })
+  await act(async () => input().props.onChange({ target: { value: 'wss://typed.example/ws/mobile' } }))
+  const body = JSON.parse(api.calls.filter(call => call.url === '/mgw/connection').at(-1).options.body)
+  assert.equal(body.route, 'custom')
+  assert.equal(body.customUrl, 'wss://typed.example/ws/mobile')
+  assert.equal(input().props.value, 'wss://typed.example/ws/mobile')
+  await act(async () => root.unmount())
+})
+
+test('switching to custom from the dropdown restores the saved address instead of the previous route entry', async () => {
+  const address = 'wss://my-gateway.example/ws/mobile'
+  const lanUrl = 'ws://192.168.1.5:3081/ws/mobile'
+  const api = loadPanel('zh', { pairingRoute: 'lan', customUrl: address, endpoints: [lanUrl], lan: { enabled: true, listening: true, port: 3081, urls: [lanUrl] } })
+  let root
+  await act(async () => { root = create(React.createElement(api.DevicePanel)) })
+  const input = () => root.root.findByProps({ id: 'mgw-pairing-url' })
+  assert.equal(input().props.value, lanUrl)
+  await act(async () => root.root.findAllByType(api.GatewaySelect).find(select => select.props['aria-label'] === '连接方案').props.onChange({ target: { value: 'custom' } }))
+  assert.equal(JSON.parse(api.calls.filter(call => call.url === '/mgw/connection').at(-1).options.body).route, 'custom')
+  assert.equal(input().props.value, address, '切换后回填已保存的手动地址')
+  await act(async () => root.unmount())
+})
+
+test('accepting a public recommendation saves the recommended address as the custom entry', async () => {
+  const address = 'wss://server.example/ws/mobile'
+  const api = loadPanel('zh', { endpoints: [address], publicUrl: '' })
+  let root
+  await act(async () => { root = create(React.createElement(api.DevicePanel)) })
+  await answerWizard(root, ['remote', 'server', 'no'])
+  await act(async () => root.root.findByProps({ 'data-wizard-apply': true }).props.onClick())
+  const body = JSON.parse(api.calls.filter(call => call.url === '/mgw/connection').at(-1).options.body)
+  assert.equal(body.route, 'custom')
+  assert.equal(body.customUrl, address)
+  assert.equal(root.root.findByProps({ id: 'mgw-pairing-url' }).props.value, address)
   await act(async () => root.unmount())
 })
 
