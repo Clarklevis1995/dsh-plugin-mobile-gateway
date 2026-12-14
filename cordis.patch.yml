@@ -13,6 +13,9 @@
         gatewayEnabled: false
         # 管理面板可独立关闭连接器说明和 phone_* 工具；已保存的选择优先。
         phoneContextEnabled: true
+        # 可选：安装 dsh-agy-link 并开启自动翻译时，用它的 plugin:agy-link/translation
+        # 事件把回复正文换成译文，原文放进折叠的思考过程。默认关闭，关闭时不改动任何投影。
+        # agyTranslationEnabled: false
         # Optional startup mode: disabled | temporary | persistent.
         # Saved management-UI choices take precedence over startup config.
         # gatewayMode: persistent
