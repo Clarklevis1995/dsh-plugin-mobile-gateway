@@ -1,5 +1,10 @@
 # 版本记录
 
+## 0.13.1
+
+- 修复：默认 bundle 不再覆盖核心行 `session-query-sqlite`。在 DSH 运行时安装会触发实时重组；修改该行会重启 `sessionQuery` 及其消费者 `sessionController`，从而中断正在进行的会话和工具调用。全文搜索改为显式可选的 `cordis.search-sqlite.patch.yml`，只能在无活动会话并重启 DSH 时启用。
+- Compatibilité : installation à chaud vérifiée sur DSH 0.3.0-rc.3 sans redémarrage de `sessionController`; la recherche mobile reste disponible avec la surcharge optionnelle.
+
 ## 0.13.0（本地开发）
 
 - 修复 [#50](https://github.com/Clarklevis1995/dsh-plugin-mobile-gateway/issues/50) 的模型目录调用和控制器启动顺序。新版使用 `models/catalog` 和 `desktopFiles/canOpen`，保留旧版只读接口兼容。

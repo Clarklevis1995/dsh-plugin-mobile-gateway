@@ -1,0 +1,13 @@
+# Optional layer for deployments that want mobile full-text search.
+# Never apply this layer while conversations are active: changing the existing
+# `session-query-sqlite` row restarts `sessionQuery` and its consumer
+# `sessionController` during DSH's live profile recomposition.
+#
+# To opt in, copy these lines to the profile's own cordis.patch.yml after the
+# bundle rows, then restart DSH at a quiet time. Without this layer the mobile
+# search request reports the host's search-disabled refusal; the rest of the
+# gateway works normally.
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
