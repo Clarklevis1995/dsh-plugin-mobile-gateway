@@ -216,6 +216,12 @@ dsh web
 
 Open WebUI and confirm Mobile Devices appears at the bottom of the left sidebar.
 
+### Optional full-text search
+
+The default bundle only inserts its own rows. It does not change DSH's `session-query-sqlite` row, because installing it while DSH is running would restart `sessionQuery` and its consumer `sessionController`, interrupting active conversations and tool calls.
+
+Mobile full-text search is therefore opt-in. At a quiet time, append the contents of `cordis.search-sqlite.patch.yml` to the profile's own `cordis.patch.yml`, then fully restart DSH. Without that layer, mobile search returns the host's search-disabled refusal; the rest of the gateway works normally.
+
 ## LAN Pairing
 
 For the DSH computer and mobile device on the same mutually reachable LAN.
