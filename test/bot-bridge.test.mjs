@@ -374,3 +374,37 @@ test('新建会话沿用 Web 默认群聊规则，管理员必须为第一位，
     assert.equal(calls.filter(call => ['create-room', 'set-flags'].includes(call.endpoint)).length, before)
   } finally { await peer.dispose() }
 })
+
+test('群资料只允许分开改名、上传位图和恢复默认头像', async () => {
+  const peer = createTestPeer()
+  const writes = []
+  let readOnly = false
+  const api = createBotAdapter({ async fetch(request) {
+    const { endpoint, payload } = await request.json()
+    const ok = value => Response.json({ ok: true, value })
+    if (endpoint === 'hello') return ok({ ...hello, capabilities: ['write-state', 'room-avatars'] })
+    if (endpoint === 'state') return ok({ readOnly, rooms: [{ id: 'group' }], bots: [{ id: 'chief' }] })
+    if (endpoint === 'avatar') return ok({ roomId: payload.roomId, image: null, ref: null })
+    assert.equal(endpoint, 'update-room')
+    writes.push(payload)
+    return ok({ room: { id: payload.id, name: 'Group', members: ['chief'], workDir: '/private' } })
+  } }, peer)
+  try {
+    const info = await api.call('hello')
+    assert.ok(info.capabilities.includes('bot-room-rename') && info.capabilities.includes('bot-room-avatar'))
+    const update = patch => api.call('update-room', { id: 'group', ...patch })
+    const avatar = { image: 'data:image/png;base64,AAAA' }
+    assert.deepEqual(await update({ name: ' Group ' }), { id: 'group', name: 'Group' })
+    await update({ avatar })
+    await update({ avatar: null })
+    assert.deepEqual(await api.call('avatar', { roomId: 'group' }), { roomId: 'group', image: null, ref: null })
+    for (const patch of [{ name: ' ' }, { name: 'a'.repeat(61) }, { name: 'a', avatar }, { admin: 'chief' },
+      { avatar: { image: 'data:image/svg+xml;base64,AAAA' } }, { avatar: { ...avatar, path: '/x' } }]) {
+      await assert.rejects(update(patch), { code: 'bad-request' })
+    }
+    await assert.rejects(update({ id: 'chief', name: 'a' }), { code: 'bot/stale' })
+    readOnly = true
+    await assert.rejects(update({ name: 'abc' }), { code: 'bot/read-only' })
+    assert.deepEqual(writes, [{ id: 'group', name: 'Group' }, { id: 'group', avatar }, { id: 'group', avatar: null }])
+  } finally { await peer.dispose() }
+})

@@ -10,7 +10,7 @@
 
 > Current compatibility baseline: **DSH 0.2.2-rc.5**. [RC.5 audit / App checks](../dsh-0.2.2-rc.5-compatibility-audit.md) (中文).
 
-> **v0.12.4 · publicação pendente** — Adiciona uma opção para excluir instruções dos conectores do telefone e ferramentas phone_* das próximas solicitações ao modelo. A configuração é salva por gateway; chat, pareamento e transferências de arquivos continuam disponíveis. Compatível com DSH 0.2.2-rc.5 e Node.js 24.9+. [Changelog](../../CHANGELOG.md) · [Phone connectors](../phone-connectors.md#模型上下文开关)
+> **v0.13.1** — Renomeie grupos de Bot pelo celular. Se o servidor permitir, você também pode enviar uma foto de grupo ou restaurar o mosaico de avatares dos membros. [Changelog](../../CHANGELOG.md) · [Protocol](../../PROTOCOL.md#bot-群资料)
 
 Gateway móvel de terceiros para DeepSeek Harness com autenticação de dispositivos. Sessões e eventos ao vivo; fila com sincronização, edição, exclusão e Steer; arquivamento/renomeação bidirecionais; parar/continuar geração; tarefas e Goal atual; menus de comandos e habilidades do servidor; intervenção humana; imagens e arquivos. A instalação adiciona Dispositivos móveis ao WebUI para ativar o gateway, gerar QR e gerenciar dispositivos confiáveis.
 

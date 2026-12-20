@@ -1267,8 +1267,9 @@ DSH Web 的“深度求索中，用时 22 秒 ···”是客户端文案，不�
 
 | 版本 | 新增 |
 |---|---|
-| v0.13.0（本地开发） | 兼容 DSH 0.3.0-rc.1 的模型、桌面文件接口和云端语音，增加可选的 `speech-output-v1` |
-| v0.12.4（待发布） | 新增按网关持久保存的手机连接器模型上下文开关；关闭后不向后续模型请求提供连接器说明和 phone_* 工具，普通手机通信与设备授权保留 |
+| v0.13.1 | 新增 `bot-room-rename` 和 `bot-room-avatar`，通过 `update-room` 修改群名称、上传或重置群头像 |
+| v0.13.0 | 兼容 DSH 0.3.0-rc.1 的模型、桌面文件接口和云端语音，增加可选的 `speech-output-v1` |
+| v0.12.4 | 新增按网关持久保存的手机连接器模型上下文开关；关闭后不向后续模型请求提供连接器说明和 phone_* 工具，普通手机通信与设备授权保留 |
 | v0.12.3 | 适配 DSH 0.2.2-rc.5；保留 CONTENT_REFUSED 错误和原因，修复失败请求精简历史的累计用量丢失；协议 3、Session 格式 4 不变 |
 | v0.12.2 | 新增 Linux systemd 后台运行，修复空 Agent Preset 查询兼容性，扩展健康摘要 v2 |
 | v0.12.1 | 适配 DSH 0.2.2-rc.3；修复团队投影及子代理继续/中断兼容性，新增 agent-team-mode-v1 会话开关；协议 3、Session 格式 4 不变 |
@@ -1702,3 +1703,12 @@ RC.2 及以后的 Host 额外声明 `agent-team-mode-v1`。仅根会话可使用
 | `speech-stop` | `requestId`、同连接的 `targetRequestId` | `speech-stopped`，原请求若仍活动会返回 `speech/cancelled` |
 
 每连接一个活动合成任务，网关最多四个，每段 60 秒超时，原始音频上限 4 MiB 并受帧大小限制。断开后中止合成。客户端立即停止本地播放并忽略旧请求。服务未启用返回 `speech/output-unavailable`，需要登录返回 `speech/sign-in-required`，限流或额度不足分别为 `speech/rate-limited` 与 `speech/quota-exceeded`。错误帧包含 `requestType` 和 `requestId`。
+
+## Bot 群资料
+
+移动端以 `bot-subscribed.hello.capabilities` 判定可用操作，团队处于只读状态时禁止编辑。通过 `bot-call` 调用 `update-room`，一次只提交一个字段。
+
+- `bot-room-rename` 支持 `{"id":"群 ID","name":"新群名"}`，群名去除首尾空白后应为 1 至 60 个字符。
+- `bot-room-avatar` 支持 `{"id":"群 ID","avatar":{"image":"data:image/png;base64,..."}}`，使用 `{"id":"群 ID","avatar":null}` 恢复默认成员头像拼图。
+
+成功后仅返回群 ID 和群名。客户端重新读取 `state`，通过 `avatar` 的 `{"roomId":"群 ID"}` 获取群头像，核对返回的 `ref` 与当前群的 `avatar.imageRef` 一致后展示。
