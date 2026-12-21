@@ -110,4 +110,43 @@ for (const message of [
 ]) assert.equal((await query(message)).code, 'bad-request')
 assert.equal(calls.length, before)
 
+// DSH 0.2.2-rc.5 及更早的 listBundles 不接受 options：退回完整列表并记住，
+// 仍按名称拒绝已停用网关的写入，其他错误照常抛出。
+{
+  const legacyCalls = []
+  let legacyGatewayEnabled = true
+  const legacy = createDshHostAdapter({
+    async invoke(call) {
+      legacyCalls.push(call)
+      const key = `${call.namespace}/${call.method}`
+      if (key === 'pluginManager/listBundles' && call.args.options) {
+        throw Object.assign(new Error('args fields do not match the descriptor: unexpected "options"'),
+          { code: 'gateway/arguments-invalid' })
+      }
+      if (key === 'pluginManager/listBundles') return [
+        { name: 'third-party', installed: true, enabled: true, rows: [] },
+        { name: 'dsh-plugin-mobile-gateway', installed: true, enabled: legacyGatewayEnabled, rows: [] },
+      ]
+      return { changed: true, application: 'applied', stage: 'enable', target: 'example' }
+    },
+    async stream() { throw new Error('unexpected stream') },
+  }, peer, undefined, { runtimeVersion: '0.2.2-rc.3' })
+  const legacyQuery = msg => handleQuery(legacy, legacy, null, msg)
+  const toggle = { type: 'plugin-bundle-set-enabled', requestId: 'legacy-1', name: 'third-party', enabled: false }
+  assert.equal((await legacyQuery(toggle)).result.application, 'applied')
+  assert.deepEqual(legacyCalls.map(c => [c.method, Object.keys(c.args)]),
+    [['listBundles', ['options']], ['listBundles', []], ['setBundleEnabled', ['name', 'enabled']]])
+  legacyCalls.length = 0
+  legacyGatewayEnabled = false
+  const refused = await legacyQuery({ ...toggle, requestId: 'legacy-2' })
+  assert.equal(refused.code, 'plugin-management/gateway-disabled')
+  assert.deepEqual(legacyCalls.map(c => [c.method, Object.keys(c.args)]), [['listBundles', []]])
+
+  const failing = createDshHostAdapter({
+    async invoke() { throw Object.assign(new Error('boom'), { code: 'plugin-manager/busy' }) },
+    async stream() { throw new Error('unexpected stream') },
+  }, peer)
+  await assert.rejects(failing.plugins.listNamedBundles(['dsh-plugin-mobile-gateway']), { code: 'plugin-manager/busy' })
+}
+
 console.log('plugin management tests passed')
