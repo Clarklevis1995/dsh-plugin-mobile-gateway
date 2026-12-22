@@ -30,7 +30,7 @@ const transport = {
       if (address.parentSessionId !== 'lead') throw Object.assign(new Error('wrong parent'), { code: 'subagent/unauthorized' })
       return call.method === 'prompt' ? { messageId: 'accepted-1' } : { accepted: true }
     }
-    if (call.method === 'page') return { records: [], hasMore: false }
+    if (call.method === 'events') return { records: [], hasMore: false }
     throw new Error(`unexpected ${call.namespace}/${call.method}`)
   },
   async stream(call) {
@@ -137,7 +137,7 @@ test('子会话历史、分页、独立待办和实时流使用官方父子地�
   assert.equal(history.kind, 'history')
   assert.equal(history.requestId, 'h1')
   assert.equal(history.parentSessionId, 'lead')
-  assert.equal(calls.find(c => c.method === 'page').args.request.address.childSessionId, 'scout')
+  assert.equal(calls.find(c => c.method === 'events').args.request.address.childSessionId, 'scout')
   const tasks = await query({ type: 'tasks', ...child, requestId: 'todos' })
   assert.deepEqual(tasks.todos, values.todos)
   assert.equal(tasks.requestId, 'todos')
