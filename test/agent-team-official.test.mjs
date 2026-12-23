@@ -41,13 +41,13 @@ class SessionFixture extends Service {
       projections: { asOfSeq: 7, values: { subagentCatalog: [] } },
       ...(request.assistantStream ? { assistantStream: { revision: 0 } } : {}) }
   }
-  page(request, signal) {
+  events(request, signal) {
     assert.equal(this.ctx.invocation.peer, peer)
     assert.equal(signal.aborted, false)
     assert.deepEqual(request.address, { kind: 'subagent', parentSessionId: 'lead', childSessionId: 'scout', mode: 'continuable' })
     assert.equal(request.throughSeq, 7)
     assert.equal(request.beforeSeq, 5)
-    seen.push('page')
+    seen.push('events')
     return { records: [], hasMore: false }
   }
 }
@@ -98,6 +98,6 @@ try {
   assert.deepEqual(await api.sessions.cancel(target), { accepted: true })
   assert.equal((await api.agentTeams.setEnabled({sessionId: 'lead', enabled: true})).agentTeam.enabled, true)
   assert.equal((await api.agentTeams.setEnabled({sessionId: 'lead', enabled: false})).agentTeam.enabled, false)
-  assert.deepEqual(seen, ['projections', 'follow', 'page', 'follow', 'follow', 'prompt', 'follow', 'interrupt', 'setEnabled', 'projections', 'setEnabled', 'projections'])
+  assert.deepEqual(seen, ['projections', 'follow', 'events', 'follow', 'follow', 'prompt', 'follow', 'interrupt', 'setEnabled', 'projections', 'setEnabled', 'projections'])
 } finally { await peer.dispose() }
 console.log(`OFFICIAL AGENT TEAM DESCRIPTOR TESTS PASSED (DSH ${DSH_VERSION}; business fixtures)`)

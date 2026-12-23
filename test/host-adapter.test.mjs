@@ -26,7 +26,7 @@ const gateway = {
     assert.equal(call.peer, peer)
     assert.equal(call.peer.signal.aborted, false)
     calls.push(call)
-    if (call.namespace === 'session' && call.method === 'page') {
+    if (call.namespace === 'session' && call.method === 'events') {
       return { records: [{ type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: {} } }], hasMore: false }
     }
     if (call.namespace === 'session' && call.method === 'modelCatalog') {
@@ -158,7 +158,7 @@ const older = await host.sessions.history({ sessionId: 's1', beforeSeq: 5, maxMe
 assert.equal(older.events[0].event.type, 'user/message')
 assert.deepEqual(older.projections.values.turnOutline, turnOutline)
 assert.equal(calls.filter(call => call.namespace === 'session' && call.method === 'follow').at(-1).args.request.maxMessages, 1)
-const pageCall = calls.find((call) => call.namespace === 'session' && call.method === 'page')
+const pageCall = calls.find((call) => call.namespace === 'session' && call.method === 'events')
 assert.deepEqual(pageCall.args, {
   request: {
     address: { kind: 'session', sessionId: 's1' },
@@ -314,4 +314,49 @@ for (const [runtimeVersion, split] of [['0.2.2-rc.5', false], ['0.2.3-alpha.3', 
     },
   }, peer, undefined, { runtimeVersion: '0.3.0-rc.1' })
   await assert.rejects(adapter.describeHost(), { code: 'gateway/forbidden' })
+}
+
+// 0.2.2-rc.1 把 session/page 改名为 session/events。嵌入版可能缺少版本信息，成功后缓存选择。
+for (const [runtimeVersion, available] of [['0.1.7-rc.1', 'page'], ['0.2.2-rc.1', 'events'], ['0.2.2-rc.5', 'events'],
+  ['0.3.0-rc.4', 'events'], ['0.3.0-rc.4', 'page'], ['0.1.7-rc.1', 'events'], [undefined, 'events'], [undefined, 'page']]) {
+  const renamed = runtimeVersion !== '0.1.7-rc.1'
+  const expected = [renamed, !renamed].slice(0, available === (renamed ? 'events' : 'page') ? 1 : 2)
+    .map(useNew => `session/${useNew ? 'events' : 'page'}`)
+  const calls = []
+  const adapter = createDshHostAdapter({
+    async stream({ namespace, method }) {
+      assert.equal(`${namespace}/${method}`, 'session/follow')
+      return (async function* () {
+        yield { type: 'snapshot', header: { version: 4, id: 's1' }, cursor: 9, records: [], hasMore: true,
+          projections: { asOfSeq: 9, values: {} } }
+      })()
+    },
+    async invoke({ namespace, method }) {
+      const key = `${namespace}/${method}`
+      calls.push(key)
+      if (key === `session/${available}`) return { records: [{ type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: {} } }], hasMore: false }
+      throw Object.assign(new Error('missing'), { code: 'gateway/invocation-unavailable' })
+    },
+  }, peer, undefined, { runtimeVersion })
+  const first = await adapter.sessions.history({ sessionId: 's1', beforeSeq: 5 })
+  assert.equal(first.events[0].event.type, 'user/message')
+  assert.deepEqual(calls, expected)
+  calls.length = 0
+  const second = await adapter.sessions.history({ sessionId: 's1', beforeSeq: 5 })
+  assert.equal(second.events[0].event.type, 'user/message')
+  assert.deepEqual(calls.filter(key => key !== 'session/follow'), [`session/${available}`])
+}
+{
+  const adapter = createDshHostAdapter({
+    async stream() {
+      return (async function* () {
+        yield { type: 'snapshot', header: { version: 4, id: 's1' }, cursor: 9, records: [], hasMore: true,
+          projections: { asOfSeq: 9, values: {} } }
+      })()
+    },
+    async invoke() {
+      throw Object.assign(new Error('denied'), { code: 'gateway/forbidden' })
+    },
+  }, peer)
+  await assert.rejects(adapter.sessions.history({ sessionId: 's1', beforeSeq: 5 }), { code: 'gateway/forbidden' })
 }
