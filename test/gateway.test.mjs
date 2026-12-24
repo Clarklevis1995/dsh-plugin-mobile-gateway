@@ -1304,7 +1304,7 @@ function waitFor(pred, timeout) { return new Promise((res) => { const t0 = Date.
     ['history byte-capped', { type: 'history', sessionId: 's1', maxBytes: 300 }, (m) => m.kind === 'history' && m.bytes <= 350 && m.hasMore === true && typeof m.nextBeforeSeq === 'number' && m.events.length >= 1 && m.events[0].seq === m.nextBeforeSeq],
     ['history conversation trim', { type: 'history', sessionId: 's1', view: 'conversation', maxBytes: 200000 }, (m) => m.kind === 'history' && m.view === 'conversation' && !m.events.some((e) => e.type === 'assistant/chunk' || e.type === 'request/header') && m.events.some((e) => e.type === 'tool/result') && (() => { const tr = m.events.find((e) => e.type === 'tool/result'); const txt = tr.data.message.content[0].text; return txt.length <= 2001 && tr.data.images[0].attachmentId === 'att-image-1'; })() && m.hasMore === false && m.nextBeforeSeq === undefined],
     ['search', { type: 'search', query: 'q' }, (m) => m.kind === 'search'],
-    ['host', { type: 'host' }, (m) => m.kind === 'host'],
+    ['host', { type: 'host' }, (m) => m.kind === 'host' && m.defaultProvider === 'deepseek' && m.defaultModel === 'deepseek-chat'],
     ['directories', { type: 'directories', path: '/tmp' }, (m) => m.kind === 'directories'],
     ['directory-create', { type: 'directory-create', path: directoryTestRoot, name: 'Sources' }, (m) => m.kind === 'directory-create' && m.path === path.join(directoryTestRoot, 'Sources') && fs.statSync(m.path).isDirectory()],
     ['directory-create duplicate', { type: 'directory-create', path: directoryTestRoot, name: 'Sources' }, (m) => m.kind === 'error' && m.code === 'directory-exists'],

@@ -248,7 +248,6 @@ assert.deepEqual(commandExecuteCall.args, {
   submittedAttachments: [{ type: 'image', mediaType: 'image/png', data: 'AA==' }],
 })
 
-console.log('DSH HOST ADAPTER TESTS PASSED')
 
 const followAbort = new AbortController()
 await host.openSessionStream('s1', followAbort.signal)
@@ -294,14 +293,19 @@ for (const [runtimeVersion, split] of [['0.2.2-rc.5', false], ['0.2.3-alpha.3', 
       const key = namespace + '/' + method
       calls.push(key)
       if (key === 'session/list') return { items: [] }
-      if (key === (split ? 'models/catalog' : 'session/modelCatalog')) return { default: { model: 'chat' } }
+      if (key === (split ? 'models/catalog' : 'session/modelCatalog')) return { groups: [{ id: 'chat' }], failures: [] }
       if (key === (split ? 'desktopFiles/canOpen' : 'session/canOpenWorkspacePath')) return true
       throw Object.assign(new Error('missing'), { code: 'gateway/invocation-unavailable' })
     },
-  }, peer, undefined, { runtimeVersion })
+  }, peer, undefined, { runtimeVersion, agentDefaultModel: {
+    currentSelection: () => ({ provider: 'test', model: 'chat' }),
+  } })
   assert.equal((await adapter.describeHost()).defaultModel, 'chat')
+  assert.ok(calls.every(key => !key.toLowerCase().includes('catalog')))
+  assert.deepEqual((await adapter.llm.models()).groups, [{ id: 'chat' }])
   calls.length = 0
   assert.equal((await adapter.describeHost()).canOpenPath, true)
+  await adapter.llm.models()
   assert.equal(calls.length, 3)
 }
 {
@@ -313,7 +317,54 @@ for (const [runtimeVersion, split] of [['0.2.2-rc.5', false], ['0.2.3-alpha.3', 
       return {}
     },
   }, peer, undefined, { runtimeVersion: '0.3.0-rc.1' })
-  await assert.rejects(adapter.describeHost(), { code: 'gateway/forbidden' })
+  await assert.rejects(adapter.llm.models(), { code: 'gateway/forbidden' })
+}
+
+// 连接时无需目录；重载期间可读取当前选择，服务恢复后原连接应拿到真实目录。
+for (const code of ['gateway/invocation-unavailable', 'gateway/definition-unavailable', 'gateway/service-unavailable']) {
+  const calls = []
+  let ready = false
+  const selection = { provider: 'test', model: 'default' }
+  const adapter = createDshHostAdapter({
+    stream: gateway.stream,
+    async invoke({ namespace, method }) {
+      const key = namespace + '/' + method
+      calls.push(key)
+      if (key === 'session/list') return { items: [{}] }
+      if (key === 'desktopFiles/canOpen') return true
+      if (ready && key === 'models/catalog') return {
+        default: selection, groups: [{ id: 'deepseek' }], failures: [], routableProviders: ['deepseek'],
+      }
+      throw Object.assign(new Error('missing'), { code })
+    },
+  }, peer, undefined, { runtimeVersion: '0.3.0-rc.5', agentDefaultModel: { currentSelection: () => selection } })
+  const info = await adapter.describeHost()
+  assert.deepEqual(calls, ['session/list', 'desktopFiles/canOpen'])
+  assert.equal(info.attachedSessions, 1)
+  assert.equal(info.defaultProvider, selection.provider)
+  assert.equal(info.defaultModel, selection.model)
+  const unavailable = await adapter.llm.models()
+  assert.deepEqual(unavailable.groups, [])
+  assert.equal(unavailable.failures.length, 1)
+  const session = await adapter.sessions.models({ sessionId: 's1' })
+  assert.deepEqual(session.current, { provider: 'deepseek', model: 'chat' })
+  assert.equal(session.routable, false)
+  assert.deepEqual(session.groups, [])
+  ready = true
+  assert.equal((await adapter.sessions.models({ sessionId: 's1' })).routable, true)
+  assert.deepEqual(await adapter.llm.models(), { groups: [{ id: 'deepseek' }], failures: [] })
+}
+
+{
+  const caller = new AbortController()
+  const adapter = createDshHostAdapter({
+    stream() {},
+    async invoke() {
+      caller.abort()
+      throw Object.assign(new Error('missing'), { code: 'gateway/invocation-unavailable' })
+    },
+  }, peer)
+  await assert.rejects(adapter.llm.models({}, caller.signal), { name: 'AbortError' })
 }
 
 // 0.2.2-rc.1 把 session/page 改名为 session/events。嵌入版可能缺少版本信息，成功后缓存选择。
@@ -360,3 +411,4 @@ for (const [runtimeVersion, available] of [['0.1.7-rc.1', 'page'], ['0.2.2-rc.1'
   }, peer)
   await assert.rejects(adapter.sessions.history({ sessionId: 's1', beforeSeq: 5 }), { code: 'gateway/forbidden' })
 }
+console.log('DSH HOST ADAPTER TESTS PASSED')
